@@ -5,6 +5,7 @@ environment's image or the provider's default. Daytona is opened by
 :class:`~deepgym.core.DeepGym` itself because it needs a client and the environment's
 snapshot. ``build_image`` builds a Dockerfile for Apple, Docker or E2B.
 Provider SDKs are optional extras, imported only when that provider is used.
+Tangle is opened like Modal: the extra ``tangle`` and ``TANGLE_API_KEY``.
 """
 
 from __future__ import annotations
@@ -33,8 +34,8 @@ from deepgym.sandboxes.protocol import (
     SandboxTimeoutError,
 )
 
-Provider = Literal['apple', 'docker', 'modal', 'e2b']
-PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b')
+Provider = Literal['apple', 'docker', 'modal', 'e2b', 'tangle']
+PROVIDERS: tuple[Provider, ...] = ('apple', 'docker', 'modal', 'e2b', 'tangle')
 
 Mode = Literal['local', 'daytona', 'auto', Provider]
 """Where a client runs answers: ``local`` is this machine, and ``auto`` is Daytona if
@@ -88,6 +89,10 @@ def sandbox_class(provider: Provider) -> type[Sandbox]:
             from deepgym.sandboxes.e2b import E2BSandbox
 
             return E2BSandbox
+        case 'tangle':
+            from deepgym.sandboxes.tangle import TangleSandbox
+
+            return TangleSandbox
     raise DeepGymError(f'Unknown sandbox provider {provider!r}; choose from {PROVIDERS}')
 
 
@@ -105,23 +110,25 @@ def open_sandbox(
         provider: Which provider to use.
         image: :attr:`~deepgym.models.Environment.image`, or None for the provider's default.
         egress: Hostnames the sandbox may reach over TLS on port 443, for a session whose
-            CLI agent calls its model provider. Modal and E2B allow these and block
+            CLI agent calls its model provider. Modal, E2B and Tangle allow these and block
             everything else. The container CLIs take no allowlist: Apple containers always
             have a network and Docker containers never do.
-        internet: Request public internet for a Harbor phase on E2B or Modal.
-        resources: Minimum allocation for Modal. E2B sizes its template at build time.
+        internet: Request public internet for a Harbor phase on E2B, Modal or Tangle.
+        resources: Minimum allocation for Modal and Tangle. E2B sizes its template at build time.
 
     Raises:
         SandboxError: If the sandbox can't be started.
     """
-    if internet and (egress or provider not in ('modal', 'e2b')):
-        raise IncompatibleTaskError('Public internet needs E2B or Modal without an allowlist')
+    if internet and (egress or provider not in ('modal', 'e2b', 'tangle')):
+        raise IncompatibleTaskError(
+            'Public internet needs E2B, Modal or Tangle without an allowlist'
+        )
     start = sandbox_class(provider)
-    if provider == 'modal' and resources != SandboxResources():
+    if provider in ('modal', 'tangle') and resources != SandboxResources():
         start = partial(start, image, egress, internet=internet, resources=resources)
     elif internet:
         start = partial(start, image, internet=True)
-    elif egress and provider in ('modal', 'e2b'):
+    elif egress and provider in ('modal', 'e2b', 'tangle'):
         start = partial(start, image, egress)
     else:
         start = partial(start, image)
@@ -200,6 +207,9 @@ def check_provider(provider: Provider) -> None:
         ) from exc
     if provider == 'e2b':
         check_key('E2B_API_KEY', os.environ.get('E2B_API_KEY'))
+        return
+    if provider == 'tangle':
+        check_key('TANGLE_API_KEY', os.environ.get('TANGLE_API_KEY'))
         return
     from modal.config import config
 

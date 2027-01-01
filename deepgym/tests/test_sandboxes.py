@@ -861,7 +861,7 @@ def test_open_sandbox_gives_egress_only_to_providers_that_allowlist(
         lambda provider: lambda *args: opened.append((provider, *args)) or FakeSandbox(True, []),
     )
 
-    for provider in ('docker', 'apple', 'modal', 'e2b'):
+    for provider in ('docker', 'apple', 'modal', 'e2b', 'tangle'):
         open_sandbox(provider, 'image', ('api.example.com',))
     open_sandbox('e2b', 'image')
 
@@ -870,6 +870,7 @@ def test_open_sandbox_gives_egress_only_to_providers_that_allowlist(
         ('apple', 'image'),
         ('modal', 'image', ('api.example.com',)),
         ('e2b', 'image', ('api.example.com',)),
+        ('tangle', 'image', ('api.example.com',)),
         ('e2b', 'image'),
     ]
 

@@ -22,6 +22,7 @@ dg = DeepGym(mode='docker')
 | `daytona` | A Daytona sandbox, cloud or self-hosted | `pip install "deepgym[daytona]"`, then `DAYTONA_API_KEY` (see below) |
 | `modal` | A Modal sandbox, offline by default | `pip install "deepgym[modal]"`, then `modal token set` |
 | `e2b` | An E2B sandbox, offline by default | `pip install "deepgym[e2b]"`, then `E2B_API_KEY` |
+| `tangle` | A Tangle sandbox, offline by default | `pip install "deepgym[tangle]"`, then `TANGLE_API_KEY` |
 | `auto` (default) | Daytona when `DAYTONA_API_KEY` is set, otherwise `local` | |
 
 - `auto` also falls back to `local`, with only a warning, if `DAYTONA_API_KEY` is set but
@@ -259,6 +260,50 @@ or the template an environment's `image` names (below).
   asked every 5 seconds. While E2B gives no answer, there is no timeout: DeepGym asks again,
   as above.
 
+### Tangle
+
+Each run or session gets a Tangle sandbox, offline by default, on a Firecracker microVM.
+Get a key from [id.tangle.tools/app/keys](https://id.tangle.tools/app/keys) and set
+`TANGLE_API_KEY`. The Python SDK is `tangle-sandbox` (`pip install "deepgym[tangle]"`).
+The API is `https://sandbox.tangle.tools`. `TANGLE_BASE_URL` or `SANDBOX_BASE_URL` names
+another deployment.
+
+```python
+from deepgym import DeepGym
+
+dg = DeepGym(mode='tangle')
+```
+
+- With no environment `image`, the sandbox boots Tangle's `universal` environment, which
+  lists the `docker` and `firecracker` runtimes.
+- A registry `image` is sent as Tangle's `environment`. Firecracker runs only images pinned
+  by `repository@sha256` that its hosts carry. DeepGym pins a public registry image when it
+  can resolve the digest.
+- Create uses `POST /v1/sandboxes` with `ownerContext: isolated`, `bare: true`,
+  `runtime: firecracker`, `privilege: root` and `egressPolicy.mode: blocked`. Isolated
+  sandboxes get none of the account's secrets, startup scripts or Hub authority.
+- The Python SDK `tangle-sandbox` 0.1.10 does not expose create field `privilege`, so the
+  provider sends that documented body through `Sandbox.fetch`, then `get` and
+  `wait_for(RUNNING)`.
+- If Tangle answers `PRIVILEGE_ROOT_UNAVAILABLE`, create is retried with
+  `privilege: rootless`, which the error catalog names as the next step. Rootless is root
+  in the sandbox's own user namespace on Firecracker.
+- Commands run through `box.exec`. DeepGym wraps each one as `/bin/sh -c`. Tangle's Python
+  `exec` runs bash and merges stderr into stdout. A missing `cwd` is ignored and the
+  command runs in `/home/agent`.
+- `box.exec` `timeoutMs` is documented from 100 to 600_000 ms. A DeepGym timeout above
+  600 seconds is capped at 600. Longer commands need the process spawn API, which this
+  Python SDK release does not wrap.
+- Files are uploaded with `exec` and Python, because `box.write` is UTF-8 text and this
+  SDK has no binary upload helper.
+- `maxLifetimeSeconds` and `idleTimeoutSeconds` are set to 24 hours. Those timers stop the
+  sandbox and keep the disk. DeepGym still deletes the sandbox when the run ends.
+- Strict egress (`allowDomains`) also reaches the sandbox's own model endpoint, as Tangle
+  documents. Modal and E2B allow only the named hosts.
+
+Gaps that are not documented, or not in this SDK release, are listed in the provider
+module docstring and as TODO comments there.
+
 ## Isolation
 
 Every sandbox mode applies the boundaries below, for single runs and shell sessions. Use
@@ -282,7 +327,7 @@ one for anything shared or untrusted.
   every template build by opening `/usr/local` to every user, so
   each E2B sandbox takes group and other write access off `/usr/local` and those folders
   as it boots, including root-owned programs linked from the PATH.
-- **Network:** Docker is offline. Modal and E2B are offline by default. Apple container
+- **Network:** Docker is offline. Modal, E2B and Tangle are offline by default. Apple container
   doesn't block egress, and Daytona, though it blocks the network, serves its toolbox API
   (run any command as its sudoer) on loopback, so on both DeepGym gives untrusted code its
   own offline network namespace; that needs util-linux in the image, and a judge run fails

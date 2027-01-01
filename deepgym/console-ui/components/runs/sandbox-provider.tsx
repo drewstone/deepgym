@@ -40,8 +40,8 @@ export function LocalExecNotice({ mode, what }: LocalExecNoticeProps) {
   if (mode !== 'local' && mode !== 'auto') return null;
   return (
     <Notice tone="warning">
-      Local runs of {what} are disabled. Pick docker, apple, daytona, modal or e2b, or start DeepGym with{' '}
-      <code className="font-mono">deepgym console --allow-local-exec</code>.
+      Local runs of {what} are disabled. Pick docker, apple, daytona, modal, e2b or tangle, or start DeepGym
+      with <code className="font-mono">deepgym console --allow-local-exec</code>.
       {mode === 'auto' && ' Auto runs locally unless DAYTONA_API_KEY is set.'}
     </Notice>
   );

@@ -4,7 +4,7 @@
 This module turns CyberGym Hugging Face task rows into executable DeepGym patch
 repair environments.  It downloads the vulnerable repository archive and
 reference artifacts, asks a model for a unified diff, then verifies the patch in
-a sandbox (docker, apple, modal, e2b or daytona; never locally).
+a sandbox (docker, apple, modal, e2b, tangle or daytona; never locally).
 """
 
 from __future__ import annotations

@@ -7,7 +7,7 @@ afterEach(cleanup);
 test('says local runs are off for the two providers that run here, and nothing for a sandbox', async () => {
   await render(<LocalExecNotice mode="local" what="custom code" />);
   expect(pageText()).toBe(
-    'Local runs of custom code are disabled. Pick docker, apple, daytona, modal or e2b, or start DeepGym with deepgym console --allow-local-exec.',
+    'Local runs of custom code are disabled. Pick docker, apple, daytona, modal, e2b or tangle, or start DeepGym with deepgym console --allow-local-exec.',
   );
 
   // Auto may still start: it says when it would land on this machine.

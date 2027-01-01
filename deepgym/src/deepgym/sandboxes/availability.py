@@ -22,11 +22,12 @@ KEYS = {
     'e2b': ('E2B', ('E2B_API_KEY',)),
     'modal': ('Modal', ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET')),
     'daytona': ('Daytona', ('DAYTONA_API_KEY',)),
+    'tangle': ('Tangle', ('TANGLE_API_KEY',)),
 }
 """Each provider with a key: its name, and the variables that hold the key."""
 
 _KEY_REFUSED = frozenset({'AuthenticationException', 'AuthError', 'DaytonaAuthenticationError'})
-"""The errors of E2B, Modal and Daytona for a key that is missing or not valid."""
+"""The errors of E2B, Modal, Daytona and Tangle for a key that is missing or not valid."""
 
 _NOT_CREATED = 'Failed to create sandbox: '
 """What Daytona's client puts before the answer of its API."""

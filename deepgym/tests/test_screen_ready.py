@@ -27,7 +27,7 @@ HARBORS = (
     'For a Harbor task a CLI agent needs --mode e2b --host-relay, and not --allow-model-credentials'
 )
 NO_MODE = (
-    '--mode is missing. It says where the answers are graded: apple, docker, modal, e2b or '
+    '--mode is missing. It says where the answers are graded: apple, docker, modal, e2b, tangle or '
     'daytona, or local with --allow-local-exec, which is this machine'
 )
 
@@ -203,7 +203,7 @@ def test_a_model_never_runs_its_commands_on_this_machine(agent: str, says) -> No
     refused = says(SHELL, '--agent', agent, *LOCAL)
     assert refused == (
         'Error: gyms.py:SHELL lets a model run commands, and a session has no sandbox in local '
-        'mode. Run it in mode apple, docker, modal, e2b or daytona'
+        'mode. Run it in mode apple, docker, modal, e2b, tangle or daytona'
     )
     for allowed in ([SHELL, '--mode', 'docker'], [API, *LOCAL]):
         said = says(*allowed, '--agent', agent)

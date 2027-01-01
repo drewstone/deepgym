@@ -43,6 +43,16 @@ _TRANSPORT_ERRORS = (
             'PermissionDeniedError',
         ),
     ),
+    (
+        'tangle_sandbox.errors',
+        (
+            'NetworkError',
+            'AuthError',
+            'QuotaError',
+            'ServerError',
+        ),
+    ),
+    ('tangle_sandbox', ('NetworkError', 'AuthError', 'QuotaError', 'ServerError')),
 )
 """Exception classes, by module, that mean the network or the sandbox provider failed.
 

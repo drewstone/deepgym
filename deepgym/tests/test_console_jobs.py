@@ -268,7 +268,7 @@ class TestValidation:
         assert response.status_code == 400
         assert response.json()['detail'] == (
             'shell lets a model run commands, and a session has no sandbox in local mode. '
-            'Run it in mode apple, docker, modal, e2b or daytona'
+            'Run it in mode apple, docker, modal, e2b, tangle or daytona'
         )
         assert client.get('/api/jobs').json()['total'] == 0
 

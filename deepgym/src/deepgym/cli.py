@@ -1176,7 +1176,7 @@ def _guard_local_model_code(mode: str, allowed: bool) -> None:
     if not allowed:
         print(
             f'Error: --model runs model-generated code, and --mode {mode} can run it on this '
-            'machine. Use a sandboxed mode (--mode docker, apple, daytona, modal or e2b), '
+            'machine. Use a sandboxed mode (--mode docker, apple, daytona, modal, e2b or tangle), '
             'or pass --allow-local-exec to accept the risk.',
             file=sys.stderr,
         )
