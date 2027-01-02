@@ -136,7 +136,9 @@ test('the runs so far are counted by the provider they ran on, the most used fir
   const rows = [...(usage?.querySelectorAll('tbody tr') ?? [])];
   // Every provider is asked for, and one without a run gets no row: no line of zeros.
   expect(asked.filter((url) => url.includes('/runs/stats')).toSorted()).toEqual(
-    ['apple', 'daytona', 'docker', 'e2b', 'local', 'modal'].map((name) => `/api/runs/stats?provider=${name}`),
+    ['apple', 'daytona', 'docker', 'e2b', 'local', 'modal', 'tangle'].map(
+      (name) => `/api/runs/stats?provider=${name}`,
+    ),
   );
   // No column counts runs without a verdict: the API lists none.
   expect(rows.map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))).toEqual([

@@ -15,7 +15,7 @@ from tests.test_integrations_verl_tool import verl  # noqa: F401 - the stand-in 
 
 
 def _refusal(word: str) -> str:
-    return f'{word!r} is not a mode. Use local, daytona, auto, apple, docker, modal or e2b.'
+    return f'{word!r} is not a mode. Use local, daytona, auto, apple, docker, modal, e2b or tangle.'
 
 
 @pytest.mark.parametrize('client', [DeepGym, AsyncDeepGym])

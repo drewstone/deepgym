@@ -2670,7 +2670,7 @@ def _run_solution(
         raise LaunchError(
             'allow_subprocess needs a sandbox that contains every process the solution '
             'starts, which sandbox-exec cannot: run this environment on Linux (bwrap) or '
-            'in a sandbox provider (docker, apple, daytona, modal, e2b)'
+            'in a sandbox provider (docker, apple, daytona, modal, e2b, tangle)'
         )
     path = os.path.abspath(solution_path)
     nonce = _TOLD.get('DEEPGYM_CONSULTED')

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 _MAX_WORKERS = 4
 LOCAL_CUSTOM_CODE_DISABLED = (
     'Local runs of custom code are disabled. Pick a sandbox provider (docker, apple, daytona, '
-    'modal or e2b), or restart deepgym console with --allow-local-exec.'
+    'modal, e2b or tangle), or restart deepgym console with --allow-local-exec.'
 )
 
 

@@ -40,7 +40,15 @@ MODAL_LIFETIME_S = 24 * 3600
 the longest lifetime Modal accepts (https://modal.com/docs/guide/sandboxes), so a long run
 is not cut short by a limit of ours."""
 
-LIFETIMES_S: Mapping[str, int] = {'e2b': E2B_LIFETIME_S, 'modal': MODAL_LIFETIME_S}
+TANGLE_LIFETIME_S = 24 * 3600
+"""Asked of Tangle as maxLifetimeSeconds. Tangle stops the sandbox at that interval and keeps
+the disk; DeepGym still deletes it. 24 hours matches the other cloud providers' asked lifetime."""
+
+LIFETIMES_S: Mapping[str, int] = {
+    'e2b': E2B_LIFETIME_S,
+    'modal': MODAL_LIFETIME_S,
+    'tangle': TANGLE_LIFETIME_S,
+}
 """The lifetime each provider that sets one asks for, readable without the provider's SDK.
 Apple container, Docker and Daytona set none."""
 

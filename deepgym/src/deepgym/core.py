@@ -236,11 +236,11 @@ class DeepGym:
                 raise IncompatibleTaskError(NO_LOCAL_HARBOR)
             raise SandboxError(
                 f'{type(env).__name__} needs a sandbox and local mode has none: '
-                "use DeepGym(mode='docker'), 'apple', 'modal', 'e2b' or 'daytona'."
+                "use DeepGym(mode='docker'), 'apple', 'modal', 'e2b', 'tangle' or 'daytona'."
             )
         if internet:
             if self._provider is None:
-                raise IncompatibleTaskError('Public internet needs E2B or Modal')
+                raise IncompatibleTaskError('Public internet needs E2B, Modal or Tangle')
             return open_sandbox(self._provider, env.image, internet=True)
         if self._provider:
             return open_sandbox(self._provider, env.image)

@@ -33,7 +33,7 @@ export interface EnvironmentDetail extends EnvironmentSummary {
   metadata: Record<string, unknown>;
 }
 
-export const RUN_MODES = ['local', 'docker', 'apple', 'daytona', 'modal', 'e2b', 'auto'] as const;
+export const RUN_MODES = ['local', 'docker', 'apple', 'daytona', 'modal', 'e2b', 'tangle', 'auto'] as const;
 export type RunMode = (typeof RUN_MODES)[number];
 /** Where a run can execute: every mode but the one that picks among the others. */
 export const RUN_PROVIDERS = RUN_MODES.filter((mode) => mode !== 'auto');

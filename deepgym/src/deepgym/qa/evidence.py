@@ -25,7 +25,7 @@ _NO_RUNTIME = "No module named 'deepgym_solution'"
 sudo. It stands in the traceback, also where a verifier raises an error of its own for it."""
 
 
-_CLIENTS = frozenset({'e2b', 'modal', 'daytona'})
+_CLIENTS = frozenset({'e2b', 'modal', 'daytona', 'tangle_sandbox'})
 """The packages of the sandbox providers' clients."""
 
 _WRONG_CALLS = frozenset(

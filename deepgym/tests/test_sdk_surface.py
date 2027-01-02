@@ -45,6 +45,7 @@ OPTIONAL = frozenset(
         'lm_eval',
         'modal',
         'openai',
+        'tangle_sandbox',
         'pyarrow',
         'uvicorn',
     }
