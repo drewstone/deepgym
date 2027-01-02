@@ -5,11 +5,11 @@ authority), without a coding agent, with Firecracker, and with commands run as
 root. Egress is blocked unless a session names hosts or a Harbor phase asks for
 public internet. Needs TANGLE_API_KEY.
 
-The Python SDK ``tangle-sandbox`` 0.1.10 exposes create, exec, text write, delete
-and egress policy. It does not expose create field ``privilege``, so this
+The Python SDK ``tangle-sandbox`` 0.2.1 exposes create, exec, ``process.spawn``,
+delete and egress policy. It does not expose create field ``privilege``, so this
 provider sends the documented ``POST /v1/sandboxes`` body through
-``Sandbox.fetch``. Binary files go in through ``exec`` and Python, because
-``box.write`` is UTF-8 text and the SDK has no ``fs.upload_data``.
+``Sandbox.fetch``. File calls stay in the home folder, so uploads under ``/opt``
+go through a root command.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import uuid4
 
-from tangle_sandbox import EgressPolicy, ExecOptions, Sandbox, SandboxStatus
+from tangle_sandbox import EgressPolicy, ExecOptions, Sandbox, SandboxStatus, WaitForOptions
 from tangle_sandbox.errors import (
     AuthError,
     NotFoundError,
@@ -59,10 +59,13 @@ _CREATE_S = 120.0
 """How long create may take, from POST to RUNNING. Tangle's TypeScript client uses 120 s."""
 
 _EXEC_MAX_S = 600
-"""Longest ``timeoutMs`` Tangle allows for ``box.exec`` (Limits: 100 to 600_000 ms)."""
+"""Longest ``timeout_ms`` Python ``box.exec`` waits for (Limits: stay within 600_000 ms)."""
 
 _EXEC_DEFAULT_S = 600
-"""Passed when DeepGym gives no timeout: the SDK default is 30 s, too short for a judge."""
+"""Passed to ``box.exec`` when DeepGym gives no timeout: the SDK default is 30 s."""
+
+_POLL_S = 0.5
+"""How often a background process is asked whether it has exited."""
 
 _CHUNK = 300_000
 """Bytes of file content per upload command, under the 1 MiB sandbox request body."""
@@ -111,7 +114,7 @@ def _resources(resources: SandboxResources) -> dict[str, int] | None:
 
 
 def _timeout_s(timeout: int | None) -> int:
-    """Seconds to give Tangle exec, within its 10 minute ceiling."""
+    """Seconds to give Tangle ``box.exec``, within its 10 minute ceiling."""
     asked = _EXEC_DEFAULT_S if timeout is None else timeout
     return min(max(asked, 1), _EXEC_MAX_S)
 
@@ -151,14 +154,16 @@ class TangleSandbox:
     def _create(self, egress: Sequence[str], internet: bool, resources: SandboxResources) -> Any:
         """POST /v1/sandboxes, wait until RUNNING, and return the instance.
 
-        ``privilege`` is a documented create field. Python SDK 0.1.10 does not put it
+        ``privilege`` is a documented create field. Python SDK 0.2.1 does not put it
         on ``CreateSandboxOptions``, so the body goes through ``Sandbox.fetch``.
         """
+        # TODO: use client.create once CreateSandboxOptions includes privilege.
         policy = _egress(egress, internet)
         body: dict[str, Any] = {
             'name': f'deepgym-{uuid4().hex[:12]}',
             'ownerContext': 'isolated',
             'bare': True,
+            'agent': False,
             'runtime': 'firecracker',
             'privilege': 'root',
             'environment': self._image,
@@ -199,7 +204,7 @@ class TangleSandbox:
             self._close_client()
             raise SandboxError(f'Tangle sandbox {sandbox_id} was not found after create')
         try:
-            box.wait_for(SandboxStatus.RUNNING)
+            box.wait_for(SandboxStatus.RUNNING, WaitForOptions(timeout_ms=int(_CREATE_S * 1000)))
         except Exception:
             try:
                 box.delete()
@@ -259,10 +264,25 @@ class TangleSandbox:
             SandboxDiedError: If Tangle reports the sandbox stopped during the command.
             SandboxExpiredError: If Tangle retired it at the end of its lifetime.
         """
+        # Tangle's cwd option ignores a missing directory and may not see a folder
+        # outside the home directory that a root command made. cd in the shell instead.
+        if cwd:
+            command = f'cd {shlex.quote(cwd)} && {command}'
+            cwd = None
+        if timeout is None or timeout > _EXEC_MAX_S:
+            return self._exec_long(command, cwd=cwd, env=env, timeout=timeout)
+        return self._exec_short(command, cwd=cwd, env=env, timeout=timeout)
+
+    def _exec_short(
+        self,
+        command: str,
+        *,
+        cwd: str | None,
+        env: Mapping[str, str] | None,
+        timeout: int,
+    ) -> ExecResult:
+        """Run *command* with ``box.exec``, whose Python wait stops at 10 minutes."""
         start = time.monotonic()
-        # TODO: Tangle exec timeoutMs stops at 600_000 ms. A DeepGym timeout above that
-        # is capped here. Longer work needs POST .../runtime/process/spawn with
-        # blocking false; tangle-sandbox 0.1.10 does not wrap that API.
         limit = _timeout_s(timeout)
         wrapped = f'/bin/sh -c {shlex.quote(command)}'
         options = ExecOptions(
@@ -292,15 +312,90 @@ class TangleSandbox:
             raise stopped_error(
                 f'Tangle sandbox {self.id} stopped: {output}', self._expires_at, output
             )
-        if timeout and result.exit_code != 0 and time.monotonic() - start >= timeout:
+        if result.exit_code != 0 and time.monotonic() - start >= timeout:
             raise SandboxTimeoutError(f'command exceeded {timeout}s', output)
         return ExecResult(result.exit_code, output)
+
+    def _exec_long(
+        self,
+        command: str,
+        *,
+        cwd: str | None,
+        env: Mapping[str, str] | None,
+        timeout: int | None,
+    ) -> ExecResult:
+        """Run *command* as a background process, which Python ``box.exec`` cannot wait out.
+
+        Tangle documents that work longer than 10 minutes belongs in a background
+        process. ``box.process.spawn`` starts it; ``status`` and ``logs`` collect the
+        result. A missing timeout waits until the sandbox lifetime ends.
+        """
+        start = time.monotonic()
+        wait_s = timeout if timeout is not None else max(1, int(self._expires_at - start))
+        wrapped = f'/bin/sh -c {shlex.quote(command)}'
+        try:
+            process = self._box.process.spawn(
+                wrapped,
+                cwd=cwd,
+                env=dict(env) if env else None,
+                timeout_ms=wait_s * 1000,
+            )
+        except (StateError, NotFoundError) as exc:
+            raise stopped_error(
+                f'Tangle sandbox {self.id} stopped: {exc}', self._expires_at
+            ) from exc
+        except TangleError:
+            if self._stopped() or self._stopped_after_wait():
+                raise stopped_error(f'Tangle sandbox {self.id} stopped', self._expires_at) from None
+            raise
+        deadline = start + wait_s
+        try:
+            while True:
+                state = process.status()
+                if not state.running:
+                    break
+                if time.monotonic() >= deadline:
+                    try:
+                        process.kill('SIGKILL', tree=True)
+                    except TangleError:
+                        logger.warning(
+                            'Failed to stop timed-out Tangle process %s in sandbox %s',
+                            process.pid,
+                            self.id,
+                        )
+                    output = _process_output(process)
+                    raise SandboxTimeoutError(f'command exceeded {wait_s}s', output)
+                time.sleep(_POLL_S)
+            output = _process_output(process)
+        except TangleTimeoutError as exc:
+            output = _process_output(process)
+            if self._stopped():
+                raise stopped_error(
+                    f'Tangle sandbox {self.id} stopped: {exc}', self._expires_at, output
+                ) from exc
+            raise SandboxTimeoutError(f'command exceeded {wait_s}s', output) from exc
+        except (StateError, NotFoundError) as exc:
+            raise stopped_error(
+                f'Tangle sandbox {self.id} stopped: {exc}', self._expires_at
+            ) from exc
+        except TangleError:
+            if self._stopped() or self._stopped_after_wait():
+                raise stopped_error(f'Tangle sandbox {self.id} stopped', self._expires_at) from None
+            raise
+        if state.exit_code != 0 and self._stopped():
+            raise stopped_error(
+                f'Tangle sandbox {self.id} stopped: {output}', self._expires_at, output
+            )
+        if timeout and state.exit_code != 0 and time.monotonic() - start >= timeout:
+            raise SandboxTimeoutError(f'command exceeded {timeout}s', output)
+        return ExecResult(state.exit_code, output)
 
     def upload(self, content: bytes, path: str) -> None:
         """Write *content* to *path* as root, creating parent directories.
 
-        ``box.write`` accepts UTF-8 text only, and this SDK has no binary upload
-        helper, so the bytes go in through ``exec``.
+        File calls stay in the home folder. DeepGym writes under ``/opt``, which
+        only a root command can see, so the bytes go in through ``exec``.
+        ``box.write`` is UTF-8 text, and ``box.fs.upload_data`` is a file call.
         """
         folder = shlex.quote(posixpath.dirname(path) or '/')
         quoted = shlex.quote(path)
@@ -316,18 +411,67 @@ class TangleSandbox:
             writer = (
                 'import base64, pathlib, sys; '
                 'p = pathlib.Path(sys.argv[1]); '
-                'data = base64.b64decode(sys.argv[2]); '
-                'p.write_bytes(data) if sys.argv[3] == "w" else p.open("ab").write(data)'
+                'data = base64.b64decode(sys.stdin.read()); '
+                'p.write_bytes(data) if sys.argv[2] == "w" else p.open("ab").write(data)'
             )
             mode = 'w' if first else 'a'
-            ran = self.exec(
-                f'PATH={TRUSTED_PATH} python3 -c {shlex.quote(writer)} {quoted} {chunk} {mode}',
-                cwd='/',
+            ran = self._exec_stdin(
+                'python3',
+                ['-c', writer, path, mode],
+                chunk,
                 timeout=120,
             )
             if ran.exit_code:
                 raise SandboxError(f'Failed to upload {path}: {ran.output}')
             first = False
+
+    def _exec_stdin(
+        self, executable: str, args: list[str], stdin: str, *, timeout: int
+    ) -> ExecResult:
+        """Run *executable* with *stdin*, so a large payload is not a command argument."""
+        start = time.monotonic()
+        try:
+            process = self._box.process.spawn_exact(
+                executable,
+                args,
+                stdin=stdin,
+                timeout_ms=timeout * 1000,
+            )
+        except (StateError, NotFoundError) as exc:
+            raise stopped_error(
+                f'Tangle sandbox {self.id} stopped: {exc}', self._expires_at
+            ) from exc
+        except TangleError:
+            if self._stopped() or self._stopped_after_wait():
+                raise stopped_error(f'Tangle sandbox {self.id} stopped', self._expires_at) from None
+            raise
+        deadline = start + timeout
+        try:
+            while True:
+                state = process.status()
+                if not state.running:
+                    break
+                if time.monotonic() >= deadline:
+                    try:
+                        process.kill('SIGKILL', tree=True)
+                    except TangleError:
+                        logger.warning(
+                            'Failed to stop timed-out Tangle upload in sandbox %s', self.id
+                        )
+                    raise SandboxTimeoutError(
+                        f'command exceeded {timeout}s', _process_output(process)
+                    )
+                time.sleep(_POLL_S)
+            output = _process_output(process)
+        except (StateError, NotFoundError) as exc:
+            raise stopped_error(
+                f'Tangle sandbox {self.id} stopped: {exc}', self._expires_at
+            ) from exc
+        except TangleError:
+            if self._stopped() or self._stopped_after_wait():
+                raise stopped_error(f'Tangle sandbox {self.id} stopped', self._expires_at) from None
+            raise
+        return ExecResult(state.exit_code, output)
 
     def delete(self) -> bool:
         """Delete the sandbox; errors are logged.
@@ -370,6 +514,18 @@ class TangleSandbox:
             logger.warning(
                 'Failed to close the Tangle client for sandbox %s', getattr(self, 'id', '')
             )
+
+
+def _process_output(process: Any) -> str:
+    """Return stdout and stderr from a finished process, in the order Tangle kept them."""
+    parts: list[str] = []
+    for entry in process.logs():
+        if entry.type == 'gap':
+            missed = entry.missed_bytes if entry.missed_bytes is not None else 'some'
+            raise SandboxError(f'Tangle dropped {missed} bytes of command output')
+        if entry.type in {'stdout', 'stderr'}:
+            parts.append(entry.data)
+    return ''.join(parts)
 
 
 def _error_payload(response: Any) -> dict[str, Any]:

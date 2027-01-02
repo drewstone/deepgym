@@ -59,15 +59,48 @@ class _Response:
         return self._payload
 
 
+class FakeProcess:
+    def __init__(self, output: str = 'ok', exit_code: int = 0) -> None:
+        self.pid = 7
+        self.output = output
+        self.exit_code = exit_code
+        self.killed = False
+
+    def status(self) -> Any:
+        return types.SimpleNamespace(running=False, exit_code=self.exit_code)
+
+    def kill(self, signal: str = 'SIGTERM', *, tree: bool = False) -> None:
+        self.killed = True
+
+    def logs(self) -> list[Any]:
+        return [types.SimpleNamespace(type='stdout', data=self.output, missed_bytes=None)]
+
+
+class FakeProcessManager:
+    def __init__(self, box: FakeBox) -> None:
+        self.box = box
+
+    def spawn(self, command: str, **kwargs: Any) -> FakeProcess:
+        self.box.spawned.append((command, kwargs))
+        return FakeProcess()
+
+    def spawn_exact(self, executable: str, args: list[str], **kwargs: Any) -> FakeProcess:
+        self.box.exact.append((executable, args, kwargs))
+        return FakeProcess(output='')
+
+
 class FakeBox:
     def __init__(self, sandbox_id: str = 'tan-1') -> None:
         self.id = sandbox_id
         self.status = _Status('running')
         self.commands: list[tuple[str, Any]] = []
+        self.spawned: list[tuple[str, dict[str, Any]]] = []
+        self.exact: list[tuple[str, list[str], dict[str, Any]]] = []
         self.deleted = False
         self.exec_impl: Callable[..., Any] | None = None
+        self.process = FakeProcessManager(self)
 
-    def wait_for(self, status: object) -> None:
+    def wait_for(self, status: object, options: object = None) -> None:
         self.status = _Status('running')
 
     def refresh(self) -> None:
@@ -112,6 +145,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, client: FakeClient) -> None:
     sdk.Sandbox = lambda timeout_ms=30000: client
     sdk.SandboxStatus = types.SimpleNamespace(RUNNING=_Status('running'))
     sdk.ExecOptions = lambda **kwargs: types.SimpleNamespace(**kwargs)
+    sdk.WaitForOptions = lambda **kwargs: types.SimpleNamespace(**kwargs)
     sdk.EgressPolicy = lambda mode, allow_domains=None, **kwargs: types.SimpleNamespace(
         mode=mode, allow_domains=allow_domains
     )
@@ -141,6 +175,7 @@ def test_create_asks_for_an_isolated_offline_root_firecracker_sandbox(
     assert sandbox.network_blocked is True
     assert created['ownerContext'] == 'isolated'
     assert created['bare'] is True
+    assert created['agent'] is False
     assert created['runtime'] == 'firecracker'
     assert created['privilege'] == 'root'
     assert created['environment'] == 'universal'
@@ -166,11 +201,23 @@ def test_exec_runs_the_command_with_bin_sh(monkeypatch: pytest.MonkeyPatch) -> N
     result = sandbox.exec('echo hi', cwd='/tmp', env={'A': 'b'}, timeout=12)
 
     command, options = box.commands[0]
-    assert command == "/bin/sh -c 'echo hi'"
-    assert options.cwd == '/tmp'
+    assert command == "/bin/sh -c 'cd /tmp && echo hi'"
+    assert options.cwd is None
     assert options.env == {'A': 'b'}
     assert options.timeout_ms == 12_000
     assert result.exit_code == 0
+    assert result.output == 'ok'
+
+
+def test_a_long_command_uses_a_background_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    sandbox, box, _, _ = _open(monkeypatch)
+
+    result = sandbox.exec('sleep 700', timeout=700)
+
+    command, options = box.spawned[0]
+    assert command == "/bin/sh -c 'sleep 700'"
+    assert options['timeout_ms'] == 700_000
+    assert box.commands == []
     assert result.output == 'ok'
 
 
@@ -186,14 +233,17 @@ def test_exec_timeout_from_the_sdk_is_a_sandbox_timeout(monkeypatch: pytest.Monk
         sandbox.exec('sleep 9', timeout=5)
 
 
-def test_upload_writes_bytes_through_python(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_upload_writes_bytes_through_a_root_command(monkeypatch: pytest.MonkeyPatch) -> None:
     sandbox, box, _, _ = _open(monkeypatch)
 
     sandbox.upload(b'\x00\xff', '/opt/deepgym/judge/verifier.py')
 
     commands = [command for command, _ in box.commands]
     assert any('mkdir -p' in command for command in commands)
-    assert any('python3 -c' in command and 'AP8=' in command for command in commands)
+    executable, args, options = box.exact[0]
+    assert executable == 'python3'
+    assert args[-2:] == ['/opt/deepgym/judge/verifier.py', 'w']
+    assert options['stdin'] == 'AP8='
 
 
 def test_root_unavailable_retries_with_rootless(monkeypatch: pytest.MonkeyPatch) -> None:
